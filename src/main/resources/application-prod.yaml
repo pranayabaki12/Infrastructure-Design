@@ -1,0 +1,71 @@
+# ==============================================================================
+# SYNC-SERVICE - PRODUCTION CONFIGURATION
+# ==============================================================================
+
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+# MongoDB - production tuning
+  data:
+    mongodb:
+      auto-index-creation: false  # Indexes should be managed via migration
+
+# ==============================================================================
+# LOGGING - Production settings
+# ==============================================================================
+
+logging:
+  level:
+    root: WARN
+    com.example.sync: INFO
+    org.springframework: WARN
+    org.mongodb.driver: ERROR
+
+# ==============================================================================
+# ACTUATOR - Restricted in production
+# ==============================================================================
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+# ==============================================================================
+# GCP INTEGRATION - Production
+# ==============================================================================
+
+spring.cloud.gcp:
+  logging:
+    enabled: true
+  trace:
+    enabled: true
+  secretmanager:
+    enabled: true
+
+# Tracing - lower sample rate in production
+management.tracing:
+  sampling:
+    probability: 0.1
+
+# ==============================================================================
+# RESILIENCE - Production timeouts
+# ==============================================================================
+
+resilience:
+  mongodb:
+    connect-timeout-ms: 3000
+    socket-timeout-ms: 20000
+    server-selection-timeout-ms: 3000
+    min-pool-size: 10
+    max-pool-size: 100
+
+# ==============================================================================
+# APPLICATION - Production settings
+# ==============================================================================
+
+sync:
+  batch-size: 500
+  max-retry-attempts: 5
+  retry-delay-ms: 2000

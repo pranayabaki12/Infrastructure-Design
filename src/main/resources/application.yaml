@@ -1,0 +1,122 @@
+# ==============================================================================
+# SYNC-SERVICE - BASE CONFIGURATION
+# Common settings for all environments
+# ==============================================================================
+
+spring:
+  application:
+    name: sync-service
+
+  # MongoDB Configuration
+  data:
+    mongodb:
+      # URI is injected via environment variable from Secret Manager
+      # SPRING_DATA_MONGODB_URI
+      uri: ${SPRING_DATA_MONGODB_URI:mongodb://localhost:27017/syncdb}
+      auto-index-creation: true
+
+  # Jackson JSON Configuration
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+
+  # Server Configuration
+server:
+  port: 8080
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/xml,text/plain
+    min-response-size: 1024
+
+  # Tomcat tuning for Cloud Run
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 10
+    max-connections: 8192
+    accept-count: 100
+    connection-timeout: 20000
+
+# ==============================================================================
+# ACTUATOR CONFIGURATION
+# Health checks and monitoring endpoints
+# ==============================================================================
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,mongo
+  health:
+    mongo:
+      enabled: true
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true
+
+  # Metrics configuration
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      percentiles:
+        http.server.requests: 0.5, 0.95, 0.99
+
+# ==============================================================================
+# LOGGING CONFIGURATION
+# Structured logging for Cloud Logging
+# ==============================================================================
+
+logging:
+  level:
+    root: INFO
+    com.example.sync: INFO
+    org.springframework.data.mongodb: WARN
+    org.mongodb.driver: WARN
+  pattern:
+    console: '{"timestamp":"%d{yyyy-MM-dd HH:mm:ss.SSS}","level":"%p","logger":"%c","thread":"%t","message":"%m","exception":"%ex"}%n'
+
+# ==============================================================================
+# RESILIENCE CONFIGURATION
+# Timeouts and retry settings
+# ==============================================================================
+
+resilience:
+  mongodb:
+    connect-timeout-ms: 5000
+    socket-timeout-ms: 30000
+    server-selection-timeout-ms: 5000
+    max-connection-idle-time-ms: 60000
+    max-connection-life-time-ms: 300000
+    min-pool-size: 5
+    max-pool-size: 50
+
+# ==============================================================================
+# APPLICATION SPECIFIC SETTINGS
+# ==============================================================================
+
+sync:
+  batch-size: 100
+  max-retry-attempts: 3
+  retry-delay-ms: 1000

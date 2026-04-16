@@ -1,0 +1,70 @@
+# ==============================================================================
+# SYNC-SERVICE - QA CONFIGURATION
+# ==============================================================================
+
+spring:
+  config:
+    activate:
+      on-profile: qa
+
+# ==============================================================================
+# LOGGING - Verbose for debugging
+# ==============================================================================
+
+logging:
+  level:
+    root: INFO
+    com.example.sync: DEBUG
+    org.springframework.data.mongodb: DEBUG
+    org.mongodb.driver: INFO
+
+# ==============================================================================
+# ACTUATOR - Full access for QA
+# ==============================================================================
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,env,configprops,beans
+  endpoint:
+    health:
+      show-details: always
+
+# ==============================================================================
+# GCP INTEGRATION - QA
+# ==============================================================================
+
+spring.cloud.gcp:
+  logging:
+    enabled: true
+  trace:
+    enabled: true
+  secretmanager:
+    enabled: true
+
+# Tracing - higher sample rate for debugging
+management.tracing:
+  sampling:
+    probability: 1.0
+
+# ==============================================================================
+# RESILIENCE - Relaxed timeouts for QA
+# ==============================================================================
+
+resilience:
+  mongodb:
+    connect-timeout-ms: 10000
+    socket-timeout-ms: 60000
+    server-selection-timeout-ms: 10000
+    min-pool-size: 2
+    max-pool-size: 20
+
+# ==============================================================================
+# APPLICATION - QA settings
+# ==============================================================================
+
+sync:
+  batch-size: 50
+  max-retry-attempts: 3
+  retry-delay-ms: 1000

@@ -1,0 +1,144 @@
+# ==============================================================================
+# CLOUD BUILD - CI/CD PIPELINE FOR SYNC-SERVICE
+# ==============================================================================
+#
+# This pipeline:
+# 1. Builds a Docker image optimized for Cloud Run
+# 2. Pushes to Artifact Registry
+# 3. Deploys to Cloud Run
+#
+# Trigger this build with:
+#   gcloud builds submit --config=cloudbuild.yaml
+#
+# Or set up a trigger in Cloud Build for automatic deployments
+# ==============================================================================
+
+substitutions:
+  _SERVICE_NAME: 'sync-service'
+  _REGION: 'us-central1'
+  _ARTIFACT_REGISTRY: 'us-central1-docker.pkg.dev/${PROJECT_ID}/sync-service'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: 'E2_HIGHCPU_8'
+
+steps:
+  # ==============================================================================
+  # Step 1: Run Tests
+  # ==============================================================================
+  - id: 'run-tests'
+    name: 'maven:3.9-eclipse-temurin-21'
+    entrypoint: 'mvn'
+    args:
+      - 'test'
+      - '-DskipITs=true'
+      - '-B'
+      - '-q'
+    waitFor: ['-']
+
+  # ==============================================================================
+  # Step 2: Build JAR
+  # ==============================================================================
+  - id: 'build-jar'
+    name: 'maven:3.9-eclipse-temurin-21'
+    entrypoint: 'mvn'
+    args:
+      - 'package'
+      - '-DskipTests=true'
+      - '-B'
+      - '-q'
+    waitFor: ['run-tests']
+
+  # ==============================================================================
+  # Step 3: Build Docker Image
+  # ==============================================================================
+  - id: 'build-image'
+    name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - '${_ARTIFACT_REGISTRY}/${_SERVICE_NAME}:${COMMIT_SHA}'
+      - '-t'
+      - '${_ARTIFACT_REGISTRY}/${_SERVICE_NAME}:latest'
+      - '-f'
+      - 'Dockerfile'
+      - '.'
+    waitFor: ['build-jar']
+
+  # ==============================================================================
+  # Step 4: Push to Artifact Registry
+  # ==============================================================================
+  - id: 'push-image'
+    name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - '--all-tags'
+      - '${_ARTIFACT_REGISTRY}/${_SERVICE_NAME}'
+    waitFor: ['build-image']
+
+  # ==============================================================================
+  # Step 5: Deploy to Cloud Run
+  # ==============================================================================
+  - id: 'deploy-cloud-run'
+    name: 'gcr.io/cloud-builders/gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE_NAME}'
+      - '--image=${_ARTIFACT_REGISTRY}/${_SERVICE_NAME}:${COMMIT_SHA}'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--no-traffic'
+    waitFor: ['push-image']
+
+  # ==============================================================================
+  # Step 6: Smoke Test New Revision
+  # ==============================================================================
+  - id: 'smoke-test'
+    name: 'gcr.io/cloud-builders/gcloud'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        # Get the URL of the new revision
+        REVISION_URL=$(gcloud run revisions list \
+          --service=${_SERVICE_NAME} \
+          --region=${_REGION} \
+          --format='value(status.url)' \
+          --limit=1)
+        
+        # Wait for the revision to be ready
+        sleep 30
+        
+        # Health check
+        HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$${REVISION_URL}/actuator/health/liveness")
+        
+        if [ "$$HTTP_CODE" != "200" ]; then
+          echo "Health check failed with HTTP code: $$HTTP_CODE"
+          exit 1
+        fi
+        
+        echo "Smoke test passed!"
+    waitFor: ['deploy-cloud-run']
+
+  # ==============================================================================
+  # Step 7: Route Traffic to New Revision
+  # ==============================================================================
+  - id: 'route-traffic'
+    name: 'gcr.io/cloud-builders/gcloud'
+    args:
+      - 'run'
+      - 'services'
+      - 'update-traffic'
+      - '${_SERVICE_NAME}'
+      - '--region=${_REGION}'
+      - '--to-latest'
+    waitFor: ['smoke-test']
+
+# Artifacts to store
+images:
+  - '${_ARTIFACT_REGISTRY}/${_SERVICE_NAME}:${COMMIT_SHA}'
+  - '${_ARTIFACT_REGISTRY}/${_SERVICE_NAME}:latest'
+
+# Timeout for entire build
+timeout: '1800s'
